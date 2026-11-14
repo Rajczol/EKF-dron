@@ -1,0 +1,147 @@
+use crate::types::OutputTelemetry;
+use anyhow::Result;
+use nalgebra::{UnitQuaternion, Vector3};
+use rerun::{
+    Arrows3D, Color, LineStrips3D, Points3D, Quaternion, RecordingStream, RecordingStreamBuilder,
+    Scalars, Transform3D, Vec3D,
+};
+
+pub struct RerunVisualizer {
+    rec: RecordingStream,
+    gt_path: Vec<Vec3D>,
+    est_path: Vec<Vec3D>,
+    imu_step_counter: usize,
+    imu_plot_decimation: usize, // Co ile próbek IMU aktualizować wykresy (np. co 10 = 50 Hz)
+}
+
+impl RerunVisualizer {
+    pub fn new(app_name: &'static str, imu_plot_decimation: usize) -> Result<Self> {
+        // spawn() automatycznie uruchamia okno Rerun Viewer w tle
+        let rec = RecordingStreamBuilder::new(app_name).spawn()?;
+
+        // Statyczna triada osi (X=Czerwony, Y=Zielony, Z=Niebieski) przyczepiona do pozycji drona
+        rec.log_static(
+            "world/estimated/drone_pose/axes",
+            &Arrows3D::from_vectors([
+                Vec3D::new(0.4, 0.0, 0.0),
+                Vec3D::new(0.0, 0.4, 0.0),
+                Vec3D::new(0.0, 0.0, 0.4),
+            ])
+                .with_colors([
+                    Color::from_rgb(255, 50, 50),
+                    Color::from_rgb(50, 255, 50),
+                    Color::from_rgb(50, 100, 255),
+                ]),
+        )?;
+
+        Ok(Self {
+            rec,
+            gt_path: Vec::with_capacity(2048),
+            est_path: Vec::with_capacity(8192),
+            imu_step_counter: 0,
+            imu_plot_decimation: imu_plot_decimation.max(1),
+        })
+    }
+
+    pub fn log_telemetry(&mut self, rel_time_s: f64, tel: &OutputTelemetry) -> Result<()> {
+        let is_gps_update = tel.ground_truth.is_some();
+        self.imu_step_counter += 1;
+
+        // Ograniczenie liczby punktów wysyłanych z szybkiej pętli IMU (500 Hz -> 50 Hz),
+        // ale zawsze logujemy pakiety zawierające pomiar GPS / Ground Truth.
+        if !is_gps_update && (self.imu_step_counter % self.imu_plot_decimation != 0) {
+            return Ok(());
+        }
+
+        // Ustawienie osi czasu w Rerun (w sekundach od startu logu - API 0.22+)
+        self.rec.set_duration_secs("sim_time", rel_time_s);
+
+        // 1. Aktualizacja pozycji i orientacji drona w 3D
+        let est_vec = Self::to_vec3d(&tel.est_pos);
+        let q = tel.est_orientation.quaternion();
+        let est_quat = Quaternion::from_xyzw([q.i as f32, q.j as f32, q.k as f32, q.w as f32]);
+
+        self.rec.log(
+            "world/estimated/drone_pose",
+            &Transform3D::from_translation_rotation(est_vec, est_quat),
+        )?;
+
+        // Ślad wyestymowanej trajektorii (Niebieska linia)
+        self.est_path.push(est_vec);
+        self.rec.log(
+            "world/estimated/trajectory",
+            &LineStrips3D::new([self.est_path.clone()])
+                .with_colors([Color::from_rgb(0, 140, 255)]),
+        )?;
+
+        // 2. Wykresy 2D dla estymowanego położenia (X, Y, Z) - wartości w tablicach [...]
+        self.rec.log("plots/position/x/est", &Scalars::new([tel.est_pos.x]))?;
+        self.rec.log("plots/position/y/est", &Scalars::new([tel.est_pos.y]))?;
+        self.rec.log("plots/position/z/est", &Scalars::new([tel.est_pos.z]))?;
+
+        // 3. Wykresy 2D dla estymowanego obrotu (Roll, Pitch, Yaw w stopniach)
+        let (roll_deg, pitch_deg, yaw_deg) = Self::quat_to_euler_deg(&tel.est_orientation);
+        self.rec.log("plots/rotation_deg/roll/est", &Scalars::new([roll_deg]))?;
+        self.rec.log("plots/rotation_deg/pitch/est", &Scalars::new([pitch_deg]))?;
+        self.rec.log("plots/rotation_deg/yaw/est", &Scalars::new([yaw_deg]))?;
+
+        // 4. Logowanie surowego, zaszumionego pomiaru GPS (Czerwone kropki w 3D + punkty na wykresach)
+        if let Some(gps_pos) = tel.gps_measurement {
+            let gps_vec = Self::to_vec3d(&gps_pos);
+            self.rec.log(
+                "world/gps_noisy",
+                &Points3D::new([gps_vec])
+                    .with_colors([Color::from_rgb(255, 60, 60)])
+                    .with_radii([0.06]),
+            )?;
+
+            self.rec.log("plots/position/x/gps_noisy", &Scalars::new([gps_pos.x]))?;
+            self.rec.log("plots/position/y/gps_noisy", &Scalars::new([gps_pos.y]))?;
+            self.rec.log("plots/position/z/gps_noisy", &Scalars::new([gps_pos.z]))?;
+        }
+
+        // 5. Logowanie Ground Truth (Zielona trajektoria 3D + wykresy referencyjne)
+        if let Some(gt) = tel.ground_truth {
+            let gt_vec = Self::to_vec3d(&gt.pos);
+            self.gt_path.push(gt_vec);
+
+            self.rec.log(
+                "world/ground_truth/trajectory",
+                &LineStrips3D::new([self.gt_path.clone()])
+                    .with_colors([Color::from_rgb(0, 220, 90)]),
+            )?;
+
+            // Położenie wzorcowe na tych samych wykresach co estymata
+            self.rec.log("plots/position/x/gt", &Scalars::new([gt.pos.x]))?;
+            self.rec.log("plots/position/y/gt", &Scalars::new([gt.pos.y]))?;
+            self.rec.log("plots/position/z/gt", &Scalars::new([gt.pos.z]))?;
+
+            // Orientacja wzorcowa (Roll, Pitch, Yaw)
+            let (gt_roll, gt_pitch, gt_yaw) = Self::quat_to_euler_deg(&gt.orientation);
+            self.rec.log("plots/rotation_deg/roll/gt", &Scalars::new([gt_roll]))?;
+            self.rec.log("plots/rotation_deg/pitch/gt", &Scalars::new([gt_pitch]))?;
+            self.rec.log("plots/rotation_deg/yaw/gt", &Scalars::new([gt_yaw]))?;
+
+            // Chwilowy błąd pozycji 3D
+            let pos_err = (tel.est_pos - gt.pos).norm();
+            self.rec.log("plots/error/position_error_m", &Scalars::new([pos_err]))?;
+        }
+
+        Ok(())
+    }
+
+    pub fn flush(&self) {
+        self.rec.flush_blocking();
+    }
+
+    #[inline(always)]
+    fn to_vec3d(v: &Vector3<f64>) -> Vec3D {
+        Vec3D::new(v.x as f32, v.y as f32, v.z as f32)
+    }
+
+    #[inline(always)]
+    fn quat_to_euler_deg(q: &UnitQuaternion<f64>) -> (f64, f64, f64) {
+        let (r, p, y) = q.euler_angles();
+        (r.to_degrees(), p.to_degrees(), y.to_degrees())
+    }
+}
