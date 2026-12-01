@@ -129,8 +129,8 @@ fn spawn_ekf_consumer(
 fn main() -> anyhow::Result<()> {
     let config = SensorConfig::default();
 
-    let imu_file = Path::new("data/indoor_forward_3_snapdragon_with_gt/imu.txt");
-    let gt_file = Path::new("data/indoor_forward_3_snapdragon_with_gt/groundtruth.txt");
+    let imu_file = Path::new("./Data/easy_indoor/imu.txt");
+    let gt_file = Path::new("./Data/easy_indoor/groundtruth.txt");
 
     let dataset = if imu_file.exists() && gt_file.exists() {
         println!("Wczytywanie logów UZH-FPV z katalogu data/...");
