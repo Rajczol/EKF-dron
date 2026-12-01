@@ -2,6 +2,7 @@ mod config;
 mod parser;
 mod types;
 mod visualizer;
+mod ekf;
 
 use config::SensorConfig;
 use nalgebra::{UnitQuaternion, Vector3};
@@ -152,11 +153,11 @@ fn main() -> anyhow::Result<()> {
 
     while !consumer_handle.is_finished() || !output_rx.is_empty() {
         if let Ok(telemetry) = output_rx.pop() {
-            let base_ts = *first_ts_ns.get_or_insert(telemetry.timestamp_ns);
-            let rel_time_s = (telemetry.timestamp_ns.saturating_sub(base_ts)) as f64 * 1e-9;
-
+            //let base_ts = *first_ts_ns.get_or_insert(telemetry.timestamp_ns);
+            //let rel_time_s = (telemetry.timestamp_ns.saturating_sub(base_ts)) as f64 * 1e-9;
+            let sim_time_s = telemetry.timestamp_ns as f64 * 1e-9;
             // Przesłanie próbki do Rerun Viewer
-            let _ = viz.log_telemetry(rel_time_s, &telemetry);
+            let _ = viz.log_telemetry(sim_time_s, &telemetry);
 
             if let Some(gt) = telemetry.ground_truth {
                 let error_vec = telemetry.est_pos - gt.pos;
@@ -179,5 +180,7 @@ fn main() -> anyhow::Result<()> {
     println!("Bazowe RMSE (bez EKF): {:.4} m", rmse_3d);
     //trzymanie wizualizacji
     viz.flush();
+    println!("Naciśnij Enter, aby zamknąć program i okno Rerun...");
+    let _ = std::io::stdin().read_line(&mut String::new());
     Ok(())
 }

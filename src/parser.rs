@@ -106,6 +106,21 @@ pub fn load_uzh_dataset(
         }
     }
 
+    // Znajdź najwcześniejszy znacznik czasu GPS (Ground Truth)
+    let first_gps_ts = packets
+        .iter()
+        .filter_map(|p| match p {
+            SensorPacket::Gps(g) => Some(g.timestamp_ns),
+            _ => None,
+        })
+        .min()
+        .unwrap_or(0);
+
+    // Odrzuć próbki IMU sprzed startu pomiaru Ground Truth
+    packets.retain(|p| match p {
+        SensorPacket::Imu(i) => i.timestamp_ns >= first_gps_ts,
+        _ => true,
+    });
     // 3. Sortowanie chronologiczne po timestamp_ns
     packets.sort_by_key(|pkt| match pkt {
         SensorPacket::Imu(s) => s.timestamp_ns,
