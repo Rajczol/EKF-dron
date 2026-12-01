@@ -103,6 +103,9 @@ impl Ekf {
         let rot = Self::quat_to_rot_matrix(&quat);
         let a_world = rot * a_imu_db + self.gravity;
 
+        let next_pos = pos + vel * dt  + 2.0 * a_world * dt.powi(2);
+        let next_vel = vel + 2.0* a_world * dt.powi(2);
+        
 
 
     }
