@@ -20,6 +20,7 @@ pub struct SensorConfig {
     pub init_quat_var: f64,
     pub init_accel_bias_var: f64,
     pub init_gyro_bias_var: f64,
+    pub process_noise_scale: f64,
     // Stale fizyczne
     pub gravity_z: f64,
 
@@ -28,7 +29,7 @@ pub struct SensorConfig {
     pub output_buffer_capacity: usize,
 
     // Czy symulować rzeczywiste odstępy czasowe (true = Real-Time, false = maksymalna prędkość CPU)
-
+    pub max_imu_dt_s: f64,
     pub simulate_real_time_delays: bool,
 }
 
@@ -48,19 +49,21 @@ impl Default for SensorConfig {
             gyro_random_walk: 4.0e-05,
 
             //policzone jako (blad poczatkowy/3)^2
-            init_pos_var: 100.0, //10 m na os
-            init_vel_var: 4.0, // 2m/s na os
-            init_quat_var: 0.25, // polowa wariancji kata
-            init_accel_bias_var: 0.1, //nie znam
-            init_gyro_bias_var: 0.1, // nie znam
 
+            init_pos_var: 100.0,       // Szybkie dociągnięcie z [0,0,0] do 7.6 m na 1. pakiecie GPS
+            init_vel_var: 5.0,
+            init_quat_var: 0.1,        // Bezpieczna wartość dla kwaternionu jednostkowego
+            init_accel_bias_var: 0.01,
+            init_gyro_bias_var: 0.01,
+            process_noise_scale: 1.0,  // Zacznij od czystych parametrów z imu.yaml (1.0 - 5.0)
 
 
             gravity_z: -9.81,
 
             sensor_buffer_capacity: 4096,
-            output_buffer_capacity: 8192,
+            output_buffer_capacity: 65536,
 
+            max_imu_dt_s: 0.2,
             simulate_real_time_delays: true,
         }
     }

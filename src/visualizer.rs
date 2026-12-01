@@ -10,6 +10,7 @@ pub struct RerunVisualizer {
     rec: RecordingStream,
     gt_path: Vec<Vec3D>,
     est_path: Vec<Vec3D>,
+    imu_only_path: Vec<Vec3D>,
     imu_step_counter: usize,
     imu_plot_decimation: usize, // Co ile próbek IMU aktualizować wykresy (np. co 10 = 50 Hz)
 }
@@ -38,6 +39,7 @@ impl RerunVisualizer {
             rec,
             gt_path: Vec::with_capacity(2048),
             est_path: Vec::with_capacity(8192),
+            imu_only_path: Vec::with_capacity(8192),
             imu_step_counter: 0,
             imu_plot_decimation: imu_plot_decimation.max(1),
         })
@@ -47,16 +49,12 @@ impl RerunVisualizer {
         let is_gps_update = tel.ground_truth.is_some();
         self.imu_step_counter += 1;
 
-        // Ograniczenie liczby punktów wysyłanych z szybkiej pętli IMU (500 Hz -> 50 Hz),
-        // ale zawsze logujemy pakiety zawierające pomiar GPS / Ground Truth.
         if !is_gps_update && (self.imu_step_counter % self.imu_plot_decimation != 0) {
             return Ok(());
         }
 
-        // Ustawienie osi czasu w Rerun (w sekundach od startu logu - API 0.22+)
         self.rec.set_duration_secs("sim_time", rel_time_s);
 
-        // 1. Aktualizacja pozycji i orientacji drona w 3D
         let est_vec = Self::to_vec3d(&tel.est_pos);
         let q = tel.est_orientation.quaternion();
         let est_quat = Quaternion::from_xyzw([q.i as f32, q.j as f32, q.k as f32, q.w as f32]);
@@ -66,26 +64,24 @@ impl RerunVisualizer {
             &Transform3D::from_translation_rotation(est_vec, est_quat),
         )?;
 
-        // Ślad wyestymowanej trajektorii (Niebieska linia)
         self.est_path.push(est_vec);
-        self.rec.log(
-            "world/estimated/trajectory",
-            &LineStrips3D::new([self.est_path.clone()])
-                .with_colors([Color::from_rgb(0, 140, 255)]),
-        )?;
 
-        // 2. Wykresy 2D dla estymowanego położenia (X, Y, Z) - wartości w tablicach [...]
+        let imu_vec = Self::to_vec3d(&tel.imu_only_pos);
+        self.imu_only_path.push(imu_vec);
+
+        self.rec.log("plots/imu_only_pos/x", &Scalars::new([tel.imu_only_pos.x]))?;
+        self.rec.log("plots/imu_only_pos/y", &Scalars::new([tel.imu_only_pos.y]))?;
+        self.rec.log("plots/imu_only_pos/z", &Scalars::new([tel.imu_only_pos.z]))?;
+
         self.rec.log("plots/position/x/est", &Scalars::new([tel.est_pos.x]))?;
         self.rec.log("plots/position/y/est", &Scalars::new([tel.est_pos.y]))?;
         self.rec.log("plots/position/z/est", &Scalars::new([tel.est_pos.z]))?;
 
-        // 3. Wykresy 2D dla estymowanego obrotu (Roll, Pitch, Yaw w stopniach)
         let (roll_deg, pitch_deg, yaw_deg) = Self::quat_to_euler_deg(&tel.est_orientation);
         self.rec.log("plots/rotation_deg/roll/est", &Scalars::new([roll_deg]))?;
         self.rec.log("plots/rotation_deg/pitch/est", &Scalars::new([pitch_deg]))?;
         self.rec.log("plots/rotation_deg/yaw/est", &Scalars::new([yaw_deg]))?;
 
-        // 4. Logowanie surowego, zaszumionego pomiaru GPS (Czerwone kropki w 3D + punkty na wykresach)
         if let Some(gps_pos) = tel.gps_measurement {
             let gps_vec = Self::to_vec3d(&gps_pos);
             self.rec.log(
@@ -100,29 +96,38 @@ impl RerunVisualizer {
             self.rec.log("plots/position/z/gps_noisy", &Scalars::new([gps_pos.z]))?;
         }
 
-        // 5. Logowanie Ground Truth (Zielona trajektoria 3D + wykresy referencyjne)
         if let Some(gt) = tel.ground_truth {
             let gt_vec = Self::to_vec3d(&gt.pos);
             self.gt_path.push(gt_vec);
 
-            self.rec.log(
-                "world/ground_truth/trajectory",
-                &LineStrips3D::new([self.gt_path.clone()])
-                    .with_colors([Color::from_rgb(0, 220, 90)]),
-            )?;
+            // Rysujemy pełne polilinie tylko co 5. aktualizację GPS (2 Hz), unikając narzutu O(N^2)
+            if self.gt_path.len() % 5 == 0 {
+                self.rec.log(
+                    "world/estimated/trajectory",
+                    &LineStrips3D::new([self.est_path.clone()])
+                        .with_colors([Color::from_rgb(0, 140, 255)]),
+                )?;
+                self.rec.log(
+                    "world/ground_truth/trajectory",
+                    &LineStrips3D::new([self.gt_path.clone()])
+                        .with_colors([Color::from_rgb(0, 220, 90)]),
+                )?;
+                self.rec.log(
+                    "world/imu_only/trajectory",
+                    &LineStrips3D::new([self.imu_only_path.clone()])
+                        .with_colors([Color::from_rgb(255, 165, 0)]),
+                )?;
+            }
 
-            // Położenie wzorcowe na tych samych wykresach co estymata
             self.rec.log("plots/position/x/gt", &Scalars::new([gt.pos.x]))?;
             self.rec.log("plots/position/y/gt", &Scalars::new([gt.pos.y]))?;
             self.rec.log("plots/position/z/gt", &Scalars::new([gt.pos.z]))?;
 
-            // Orientacja wzorcowa (Roll, Pitch, Yaw)
             let (gt_roll, gt_pitch, gt_yaw) = Self::quat_to_euler_deg(&gt.orientation);
             self.rec.log("plots/rotation_deg/roll/gt", &Scalars::new([gt_roll]))?;
             self.rec.log("plots/rotation_deg/pitch/gt", &Scalars::new([gt_pitch]))?;
             self.rec.log("plots/rotation_deg/yaw/gt", &Scalars::new([gt_yaw]))?;
 
-            // Chwilowy błąd pozycji 3D
             let pos_err = (tel.est_pos - gt.pos).norm();
             self.rec.log("plots/error/position_error_m", &Scalars::new([pos_err]))?;
         }

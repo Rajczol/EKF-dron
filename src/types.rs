@@ -40,6 +40,7 @@ pub struct OutputTelemetry {
     pub est_pos: Vector3<f64>,
     pub est_vel: Vector3<f64>,
     pub est_orientation: UnitQuaternion<f64>,
+    pub imu_only_pos: Vector3<f64>, // <-- Czyste całkowanie IMU + grawitacja
     pub gps_measurement: Option<Vector3<f64>>,
     pub ground_truth: Option<GroundTruthSample>,
 }

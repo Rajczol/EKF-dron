@@ -9,6 +9,7 @@ use std::path::Path;
 
 #[derive(Debug, Deserialize)]
 struct RawImuRow {
+    id: u64,
     timestamp: f64,
     ang_vel_x: f64,
     ang_vel_y: f64,
