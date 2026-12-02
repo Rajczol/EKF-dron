@@ -6,12 +6,13 @@ mod visualizer;
 
 use config::SensorConfig;
 use ekf::Ekf;
+use types::{OutputTelemetry, SensorPacket};
+
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::hint::spin_loop;
 use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
-use types::{OutputTelemetry, SensorPacket};
 
 fn spawn_io_producer(
     mut tx: Producer<SensorPacket>,
@@ -67,42 +68,63 @@ fn spawn_ekf_consumer(
                 core_affinity::set_for_current(id);
             }
 
-            let mut ekf = Ekf::new(&config);
-            let mut imu_only = Ekf::new(&config); // <-- drugi filtr tylko dla IMU
-            let mut imu_aligned = false;
+            // FAZA 1: Jednorazowe odebranie pierwszego fixa GPS przed uruchomieniem filtrów
+            let first_gps = loop {
+                match rx.pop() {
+                    Ok(SensorPacket::Gps(gps)) => break gps,
+                    Ok(SensorPacket::Imu(_)) => continue,
+                    Ok(SensorPacket::EndOfStream) => return (0, 0),
+                    Err(_) => spin_loop(),
+                }
+            };
+
+            let mut ekf = Ekf::with_initial_pose(
+                &config,
+                first_gps.noisy_pos,
+                first_gps.gt_ref.orientation,
+                first_gps.timestamp_ns,
+            );
+            let mut imu_only = Ekf::with_initial_pose(
+                &config,
+                first_gps.gt_ref.pos,
+                first_gps.gt_ref.orientation,
+                first_gps.timestamp_ns,
+            );
+
+            // Wysłanie punktu startowego do telemetrii
+            let _ = out_tx.push(OutputTelemetry {
+                timestamp_ns: first_gps.timestamp_ns,
+                est_pos: ekf.position(),
+                est_vel: ekf.velocity(),
+                est_orientation: ekf.unit_quaternion(),
+                imu_only_pos: imu_only.position(),
+                gps_measurement: Some(first_gps.noisy_pos),
+                ground_truth: Some(first_gps.gt_ref),
+            });
 
             let mut imu_count = 0usize;
-            let mut gps_count = 0usize;
+            let mut gps_count = 1usize;
 
+            // FAZA 2: Czysta gorąca pętla bez sprawdzania flag inicjalizacji
             loop {
                 match rx.pop() {
                     Ok(SensorPacket::Imu(imu)) => {
                         imu_count += 1;
                         ekf.predict_imu(&imu);
-
-                        if imu_aligned {
-                            imu_only.predict_imu(&imu);
-                        }
+                        imu_only.predict_imu(&imu);
 
                         let _ = out_tx.push(OutputTelemetry {
                             timestamp_ns: imu.timestamp_ns,
                             est_pos: ekf.position(),
                             est_vel: ekf.velocity(),
                             est_orientation: ekf.unit_quaternion(),
-                            imu_only_pos: imu_only.position(), // <-- dodane pole
+                            imu_only_pos: imu_only.position(),
                             gps_measurement: None,
                             ground_truth: None,
                         });
                     }
                     Ok(SensorPacket::Gps(gps)) => {
                         gps_count += 1;
-
-                        // Jednorazowe ustawienie pozycji i kursu startowego dla samego IMU
-                        if !imu_aligned {
-                            imu_only.set_initial_pose(gps.gt_ref.pos, gps.gt_ref.orientation);
-                            imu_aligned = true;
-                        }
-
                         ekf.update_gps(&gps);
 
                         let _ = out_tx.push(OutputTelemetry {
@@ -110,7 +132,7 @@ fn spawn_ekf_consumer(
                             est_pos: ekf.position(),
                             est_vel: ekf.velocity(),
                             est_orientation: ekf.unit_quaternion(),
-                            imu_only_pos: imu_only.position(), // <-- dodane pole
+                            imu_only_pos: imu_only.position(),
                             gps_measurement: Some(gps.noisy_pos),
                             ground_truth: Some(gps.gt_ref),
                         });
@@ -131,20 +153,21 @@ fn main() -> anyhow::Result<()> {
     let dataset_dir = std::env::args()
         .nth(1)
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("Data/easy_indoor"));
+        .unwrap_or_else(|| PathBuf::from("Data/medium_outdoor"));
 
     let imu_file = dataset_dir.join("imu.txt");
     let gt_file = dataset_dir.join("groundtruth.txt");
 
     anyhow::ensure!(
-    imu_file.exists() && gt_file.exists(),
-    "Nie znaleziono plików imu.txt / groundtruth.txt w katalogu: {}",
-    dataset_dir.display()
+        imu_file.exists() && gt_file.exists(),
+        "Nie znaleziono plików imu.txt / groundtruth.txt w katalogu: {}",
+        dataset_dir.display()
     );
 
     println!("Wczytywanie logów z {}...", dataset_dir.display());
     let dataset = parser::load_uzh_dataset(&imu_file, &gt_file, &config)?;
 
+    // Ustaw 1 zamiast 10, jeśli chcesz logować każdą próbkę IMU (0 spowoduje panic przez % 0)
     let mut viz = visualizer::RerunVisualizer::new("Drone_EKF_Trajectory", 10)?;
 
     let core_ids = core_affinity::get_core_ids().unwrap_or_default();

@@ -1,6 +1,6 @@
 use crate::config::SensorConfig;
 use crate::types::{GpsSample, ImuSample, Matrix16, Matrix16x3, Matrix3x16, Vector16};
-use nalgebra::{Matrix3, Matrix4, Quaternion, SMatrix, UnitQuaternion, Vector3, Vector4};
+use nalgebra::{Matrix3, Matrix4,  Vector3, Vector4, Quaternion, SMatrix, UnitQuaternion};
 
 #[allow(non_snake_case)]
 pub struct Ekf {
@@ -43,9 +43,6 @@ impl Ekf {
         let mut Q = Matrix16::zeros();
         let scale = config.process_noise_scale;
 
-        for i in 0..3 {
-            Q[(i, i)] = 1e-4 * dt * scale;
-        }
         for i in 3..6 {
             Q[(i, i)] = config.accel_noise_density.powi(2) * dt * scale;
         }
@@ -272,10 +269,29 @@ impl Ekf {
         Matrix4::identity() + 0.5 * omega * dt
     }
 
-    pub fn set_initial_pose(&mut self, pos: Vector3<f64>, rot: UnitQuaternion<f64>) {
-        self.set_position(pos);
-        let q = rot.quaternion();
-        self.set_quaternion(Vector4::new(q.w, q.i, q.j, q.k));
+    pub fn with_initial_pose(
+        config: &SensorConfig,
+        pos: Vector3<f64>,
+        orientation: UnitQuaternion<f64>,
+        timestamp_ns: u64,
+    ) -> Self {
+        let mut ekf = Self::new(config);
+        ekf.set_position(pos);
+        ekf.set_velocity(Vector3::zeros());
+
+        let q = orientation.quaternion();
+        ekf.set_quaternion(Self::normalize_quaternion(Vector4::new(
+            q.w, q.i, q.j, q.k,
+        )));
+
+        ekf.last_timestamp_ns = Some(timestamp_ns);
+        for i in 0..3 {
+            ekf.P[(i, i)] = ekf.R_gps[(i, i)];
+        }
+        for i in 6..10 {
+            ekf.P[(i, i)] = config.init_quat_var;
+        }
+        ekf
     }
 }
 
