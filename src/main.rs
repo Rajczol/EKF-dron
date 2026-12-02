@@ -9,7 +9,7 @@ use config::SensorConfig;
 use ekf::Ekf;
 use rtrb::{Consumer, Producer, RingBuffer};
 use std::hint::spin_loop;
-use std::path::Path;
+use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 use types::{OutputTelemetry, SensorPacket};
@@ -129,16 +129,22 @@ fn spawn_ekf_consumer(
 fn main() -> anyhow::Result<()> {
     let config = SensorConfig::default();
 
-    let imu_file = Path::new("./Data/easy_indoor/imu.txt");
-    let gt_file = Path::new("./Data/easy_indoor/groundtruth.txt");
+    let dataset_dir = std::env::args()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("Data/easy_indoor"));
 
-    let dataset = if imu_file.exists() && gt_file.exists() {
-        println!("Wczytywanie logów UZH-FPV z katalogu data/...");
-        parser::load_uzh_dataset(imu_file, gt_file, &config)?
-    }else {
-        parser::load_uzh_dataset(imu_file, gt_file, &config)?
-    };
-    println!("Załadowano łącznie {} zdarzeń do pamięci RAM.", dataset.len());
+    let imu_file = dataset_dir.join("imu.txt");
+    let gt_file = dataset_dir.join("groundtruth.txt");
+
+    anyhow::ensure!(
+    imu_file.exists() && gt_file.exists(),
+    "Nie znaleziono plików imu.txt / groundtruth.txt w katalogu: {}",
+    dataset_dir.display()
+    );
+
+    println!("Wczytywanie logów z {}...", dataset_dir.display());
+    let dataset = parser::load_uzh_dataset(&imu_file, &gt_file, &config)?;
 
     let mut viz = visualizer::RerunVisualizer::new("Drone_EKF_Trajectory", 10)?;
 

@@ -50,7 +50,7 @@ impl Default for SensorConfig {
 
             //policzone jako (blad poczatkowy/3)^2
 
-            init_pos_var: 100.0,       // Szybkie dociągnięcie z [0,0,0] do 7.6 m na 1. pakiecie GPS
+            init_pos_var: 80.0,       // Szybkie dociągnięcie z [0,0,0] do 7.6 m na 1. pakiecie GPS
             init_vel_var: 5.0,
             init_quat_var: 0.1,        // Bezpieczna wartość dla kwaternionu jednostkowego
             init_accel_bias_var: 0.01,
