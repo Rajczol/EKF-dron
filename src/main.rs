@@ -1,6 +1,5 @@
 mod config;
-mod ekf_chat;
-use ekf_chat as ekf;
+mod ekf;
 mod parser;
 mod types;
 mod visualizer;
