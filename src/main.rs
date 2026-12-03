@@ -151,6 +151,7 @@ fn main() -> anyhow::Result<()> {
     let config = SensorConfig::default();
 
     //wybór datasetu
+    // dane lotów z: https://fpv.ifi.uzh.ch/datasets/
     let dataset_dir = std::env::args()
         .nth(1)
         .map(PathBuf::from)
@@ -170,17 +171,17 @@ fn main() -> anyhow::Result<()> {
 
     // Start wizualizacji
     let mut viz = visualizer::RerunVisualizer::new("Drone_EKF_Trajectory", 5)?;
-    
+
     // inicjalizacja wątków
     let core_ids = core_affinity::get_core_ids().unwrap_or_default();
     let prod_core = core_ids.get(0).copied();
     let cons_core = core_ids.get(1).copied();
-    
+
     // inicjalizacja buforów kołowych
     let (sensor_tx, sensor_rx) = RingBuffer::<SensorPacket>::new(config.sensor_buffer_capacity);
     let (output_tx, mut output_rx) =
         RingBuffer::<OutputTelemetry>::new(config.output_buffer_capacity);
-    
+
     // konsumer i producent
     let start_time = Instant::now();
     let consumer_handle = spawn_ekf_consumer(sensor_rx, output_tx, config, cons_core);
@@ -188,7 +189,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut sq_error_sum = 0.0;
     let mut evaluated_points = 0usize;
-    
+
     // wyliczanie RMSE
     while !consumer_handle.is_finished() || !output_rx.is_empty() {
         if let Ok(telemetry) = output_rx.pop() {
