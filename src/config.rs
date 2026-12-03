@@ -41,7 +41,7 @@ impl Default for SensorConfig {
 
             gps_noise_std_x: 1.0,
             gps_noise_std_y: 1.0,
-            gps_noise_std_z: 1.0,
+            gps_noise_std_z: 1.5,
 
             accel_noise_density: 0.1,
             gyro_noise_density: 0.05,
@@ -49,22 +49,20 @@ impl Default for SensorConfig {
             gyro_random_walk: 4.0e-05,
 
 
-            init_pos_var: 100.0,       // Szybkie dociągnięcie z [0,0,0] do 7.6 m na 1. pakiecie GPS
+            init_pos_var: 100.0,
             init_vel_var: 0.25,
             init_quat_var: 1e-3,
             init_accel_bias_var: 0.01,
             init_gyro_bias_var: 1e-4,
-
             process_noise_scale: 1.0,
-
 
             gravity_z: -9.81,
 
             sensor_buffer_capacity: 4096,
-            output_buffer_capacity: 65536,
+            output_buffer_capacity: 8192,
 
             max_imu_dt_s: 0.2,
-            simulate_real_time_delays: false,
+            simulate_real_time_delays: false
         }
     }
 }

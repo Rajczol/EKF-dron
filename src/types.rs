@@ -36,9 +36,9 @@ pub enum SensorPacket {
 #[derive(Clone, Copy, Debug)]
 pub struct OutputTelemetry {
     pub timestamp_ns: u64,
-    pub est_pos: Vector3<f64>, //[m]
-    pub est_vel: Vector3<f64>, //[m/s]
-    pub est_orientation: UnitQuaternion<f64>, //kwaternion
+    pub est_pos: Vector3<f64>, // [m]
+    pub est_vel: Vector3<f64>, // [m/s]
+    pub est_orientation: UnitQuaternion<f64>, // kwaternion
     pub imu_only_pos: Vector3<f64>,
     pub gps_measurement: Option<Vector3<f64>>,
     pub ground_truth: Option<GroundTruthSample>

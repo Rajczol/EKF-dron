@@ -38,7 +38,7 @@ pub fn load_uzh_dataset(
 ) -> Result<Vec<SensorPacket>> {
     let mut packets = Vec::new();
 
-    // 1. Wczytanie pliku IMU
+    // wczytanie pliku IMU
     let mut imu_reader = csv::ReaderBuilder::new()
         .delimiter(b' ')
         .comment(Some(b'#'))
@@ -55,14 +55,14 @@ pub fn load_uzh_dataset(
         }));
     }
 
-    // 2. Wczytanie pliku Ground Truth i degradacja do 10 Hz z niezależnym szumem X, Y, Z
+    // wczytanie pliku Ground Truth
     let mut gt_reader = csv::ReaderBuilder::new()
         .delimiter(b' ')
         .comment(Some(b'#'))
         .has_headers(false)
         .trim(csv::Trim::All)
         .from_path(gt_path)?;
-
+    // decymacja i zaszumienie Ground Truth
     let mut rng = thread_rng();
     let dist_x = Normal::new(0.0, config.gps_noise_std_x)?;
     let dist_y = Normal::new(0.0, config.gps_noise_std_y)?;
@@ -107,7 +107,7 @@ pub fn load_uzh_dataset(
         }
     }
 
-    // Znajdź najwcześniejszy znacznik czasu GPS (Ground Truth)
+    // znalezienie w czasie pierwszego pakietu gps
     let first_gps_ts = packets
         .iter()
         .filter_map(|p| match p {
@@ -117,12 +117,12 @@ pub fn load_uzh_dataset(
         .min()
         .unwrap_or(0);
 
-    // Odrzuć próbki IMU sprzed startu pomiaru Ground Truth
+    // odrzucenie pakietów przed pierwszym gps
     packets.retain(|p| match p {
         SensorPacket::Imu(i) => i.timestamp_ns >= first_gps_ts,
         _ => true,
     });
-    // 3. Sortowanie chronologiczne po timestamp_ns
+    // sortowanie w czasie
     packets.sort_by_key(|pkt| match pkt {
         SensorPacket::Imu(s) => s.timestamp_ns,
         SensorPacket::Gps(s) => s.timestamp_ns,

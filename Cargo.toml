@@ -1,5 +1,5 @@
 [package]
-name = "projektWNO"
+name = "EKF-dron"
 version = "0.1.0"
 edition = "2021"
 
@@ -13,5 +13,4 @@ rand_distr = "0.4"
 spin_sleep = "1.2"
 core_affinity = "0.8"
 anyhow = "1.0"
-# Lekkie SDK bez wbudowanego silnika graficznego 3D (wgpu/egui)
 rerun = { version = "0.43.2", default-features = false, features = ["sdk"] }

@@ -3,6 +3,22 @@
 version = 4
 
 [[package]]
+name = "EKF-dron"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "core_affinity",
+ "csv",
+ "nalgebra",
+ "rand 0.8.8",
+ "rand_distr",
+ "rerun",
+ "rtrb",
+ "serde",
+ "spin_sleep",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2293,22 +2309,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "projektWNO"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "core_affinity",
- "csv",
- "nalgebra",
- "rand 0.8.8",
- "rand_distr",
- "rerun",
- "rtrb",
- "serde",
- "spin_sleep",
 ]
 
 [[package]]

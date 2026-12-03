@@ -12,15 +12,15 @@ pub struct RerunVisualizer {
     est_path: Vec<Vec3D>,
     imu_only_path: Vec<Vec3D>,
     imu_step_counter: usize,
-    imu_plot_decimation: usize, // Co ile próbek IMU aktualizować wykresy (np. co 10 = 50 Hz)
+    imu_plot_decimation: usize
 }
 
 impl RerunVisualizer {
     pub fn new(app_name: &'static str, imu_plot_decimation: usize) -> Result<Self> {
-        // spawn() automatycznie uruchamia okno Rerun Viewer w tle
+        // spawn() okna Rerun
         let rec = RecordingStreamBuilder::new(app_name).spawn()?;
 
-        // Statyczna triada osi (X=Czerwony, Y=Zielony, Z=Niebieski) przyczepiona do pozycji drona
+        // triada osi (X=Czerwony, Y=Zielony, Z=Niebieski)
         rec.log_static(
             "world/estimated/drone_pose/axes",
             &Arrows3D::from_vectors([
@@ -35,18 +35,19 @@ impl RerunVisualizer {
                 ]),
         )?;
 
-        // 1. Wczytanie pliku 3D (.stl lub .glb) i nadanie koloru (dla .stl)
+        // wczytanie pliku drona w formacie .glb
         let drone_asset = Asset3D::from_file_path("./assets/fpv-racing-drone.glb")?;
         // źródło pliku https://www.innerscene.com/tools/library/3d-parts/fpv-racing-drone-037b67bd
 
         rec.log_static("world/estimated/drone_pose/model", &drone_asset)?;
 
-        // 2. Jednorazowa korekta skali, obrotu i środka ciężkości modelu
-        let scale = 2_f32; // 0.001 zamienia milimetry (typowe dla STL) na metry
+        // zmiana skali i poprawa orientacji
+        let scale = 2_f32;
         let fix_rot = UnitQuaternion::from_euler_angles(
-            std::f64::consts::FRAC_PI_2, // korekta Roll [rad]
-            0.0, // korekta Pitch [rad]
-            std::f64::consts::FRAC_PI_2, // korekta Yaw [rad] (np. std::f64::consts::FRAC_PI_2 dla 90°)
+            // roll, pitch, yaw [rad]
+            std::f64::consts::FRAC_PI_2,
+            0.0,
+            std::f64::consts::FRAC_PI_2,
         );
         let fq = fix_rot.quaternion();
         let fix_quat = Quaternion::from_xyzw([fq.i as f32, fq.j as f32, fq.k as f32, fq.w as f32]);
@@ -55,11 +56,9 @@ impl RerunVisualizer {
             .with_scale([scale, scale, scale])
             .with_translation([0.0_f32, 0.0, 0.0]);
 
-        // Dron EKF
+        // dron ekf
         rec.log_static("world/estimated/drone_pose/model", &model_fix)?;
-
-        // Dron Ground Truth (używa tego samego modelu w RAM; jeśli masz osobny plik,
-        // wczytaj go przez Asset3D::from_file_path("./assets/twoj_plik_gt.glb")?)
+        // dron gt
         rec.log_static("world/ground_truth/drone_pose/model", &drone_asset)?;
         rec.log_static("world/ground_truth/drone_pose/model", &model_fix)?;
 
@@ -99,10 +98,7 @@ impl RerunVisualizer {
         let imu_vec = Self::to_vec3d(&tel.imu_only_pos);
         self.imu_only_path.push(imu_vec);
 
-        self.rec.log("plots/imu_only_pos/x", &Scalars::new([tel.imu_only_pos.x]))?;
-        self.rec.log("plots/imu_only_pos/y", &Scalars::new([tel.imu_only_pos.y]))?;
-        self.rec.log("plots/imu_only_pos/z", &Scalars::new([tel.imu_only_pos.z]))?;
-
+        // wykresy pozycji oraz orientacji z estymatora
         self.rec.log("plots/position/x/est", &Scalars::new([tel.est_pos.x]))?;
         self.rec.log("plots/position/y/est", &Scalars::new([tel.est_pos.y]))?;
         self.rec.log("plots/position/z/est", &Scalars::new([tel.est_pos.z]))?;
@@ -143,8 +139,7 @@ impl RerunVisualizer {
 
             self.gt_path.push(gt_vec);
 
-            // Rysujemy pełne polilinie tylko co 5. aktualizację GPS (2 Hz), unikając narzutu O(N^2)
-            if self.gt_path.len() % 5 == 0 {
+            if self.gt_path.len() % 2== 0 {
                 self.rec.log(
                     "world/estimated/trajectory",
                     &LineStrips3D::new([self.est_path.clone()])
@@ -162,6 +157,7 @@ impl RerunVisualizer {
                 )?;
             }
 
+            // wykresy pozycji oraz orientacji z ground truth
             self.rec.log("plots/position/x/gt", &Scalars::new([gt.pos.x]))?;
             self.rec.log("plots/position/y/gt", &Scalars::new([gt.pos.y]))?;
             self.rec.log("plots/position/z/gt", &Scalars::new([gt.pos.z]))?;
