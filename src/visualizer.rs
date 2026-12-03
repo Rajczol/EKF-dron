@@ -108,6 +108,7 @@ impl RerunVisualizer {
         self.rec.log("plots/rotation_deg/pitch/est", &Scalars::new([pitch_deg]))?;
         self.rec.log("plots/rotation_deg/yaw/est", &Scalars::new([yaw_deg]))?;
 
+        // punkty gps
         if let Some(gps_pos) = tel.gps_measurement {
             let gps_vec = Self::to_vec3d(&gps_pos);
             self.rec.log(
